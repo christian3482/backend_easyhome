@@ -1,23 +1,30 @@
 import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository, Not } from 'typeorm';
+
+import { Reserva } from '../reservas/reserva.entity';
 
 @Injectable()
 export class DisponibilidadService {
 
-  async verificar(propiedad_id: string, inicio: string, fin: string) {
+  constructor(
+    @InjectRepository(Reserva)
+    private reservaRepo: Repository<Reserva>,
+  ) {}
 
-    const { data, error } = await supabase
-      .from('reservas')
-      .select('*')
-      .eq('propiedad_id', propiedad_id)
-      .neq('estado', 'cancelado'); 
+  async verificar(propiedad_id: number, inicio: string, fin: string) {
 
-    if (error) throw error;
+    const reservas = await this.reservaRepo.find({
+      where: {
+        propiedad_id,
+        estado: Not('cancelado'),
+      },
+    });
 
     const nuevaInicio = new Date(inicio);
     const nuevaFin = new Date(fin);
 
-    const conflicto = (data || []).some((reserva) => {
+    const conflicto = reservas.some((reserva) => {
 
       const inicioExistente = new Date(reserva.fecha_inicio);
       const finExistente = new Date(reserva.fecha_fin);
@@ -25,16 +32,14 @@ export class DisponibilidadService {
       return nuevaInicio <= finExistente && nuevaFin >= inicioExistente;
     });
 
-    if (conflicto) {
-      return {
-        disponible: false,
-        message: 'La propiedad ya está reservada en esas fechas'
-      };
-    }
-
-    return {
-      disponible: true,
-      message: 'Propiedad disponible'
-    };
+    return conflicto
+      ? {
+          disponible: false,
+          message: 'La propiedad ya está reservada en esas fechas',
+        }
+      : {
+          disponible: true,
+          message: 'Propiedad disponible',
+        };
   }
 }

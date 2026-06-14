@@ -4,12 +4,13 @@ import {
   ExecutionContext,
   ForbiddenException,
 } from '@nestjs/common';
-
-import { supabase } from '../supabase/supabase.client';
+import * as jwt from 'jsonwebtoken';
 
 @Injectable()
 export class AuthGuard implements CanActivate {
-  async canActivate(context: ExecutionContext): Promise<boolean> {
+
+  canActivate(context: ExecutionContext): boolean {
+
     const request = context.switchToHttp().getRequest();
     const authHeader = request.headers.authorization;
 
@@ -17,32 +18,20 @@ export class AuthGuard implements CanActivate {
       throw new ForbiddenException('Token no enviado');
     }
 
-    const token = authHeader.replace('Bearer ', '');
+    try {
+      const token = authHeader.replace('Bearer ', '');
 
-    const { data, error } = await supabase.auth.getUser(token);
+      const decoded: any = jwt.verify(
+        token,
+        process.env.JWT_SECRET
+      );
 
-    if (error || !data.user) {
-      throw new ForbiddenException('Usuario no autenticado');
+      request.user = decoded;
+
+      return true;
+
+    } catch {
+      throw new ForbiddenException('Token inválido o expirado');
     }
-
-    const userId = data.user.id;
-
-    // 🔥 TRAER ROL
-    const { data: perfil, error: perfilError } = await supabase
-      .from('perfiles')
-      .select('id, rol')
-      .eq('id', userId)
-      .single();
-
-    if (perfilError || !perfil) {
-      throw new ForbiddenException('Perfil no encontrado');
-    }
-
-    request.user = {
-      id: perfil.id,
-      rol: perfil.rol,
-    };
-
-    return true;
   }
 }

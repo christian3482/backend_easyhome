@@ -1,93 +1,83 @@
-import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import {
+  Injectable,
+  ForbiddenException,
+  NotFoundException
+} from '@nestjs/common';
+
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { Propiedad } from './propiedades.entity';
 import { CreatePropiedadDto } from './dto/create-propiedad.dto';
 import { UpdatePropiedadDto } from './dto/update-propiedad.dto';
 
 @Injectable()
 export class PropiedadesService {
 
+  constructor(
+    @InjectRepository(Propiedad)
+    private propiedadRepo: Repository<Propiedad>,
+  ) {}
+
   async findAll() {
-
-    const { data, error } = await supabase
-      .from('propiedades')
-      .select('*');
-
-    if (error) throw error;
-
-    return data;
+    return await this.propiedadRepo.find();
   }
 
-  async findOne(id: string) {
+  async findOne(id: string, userId: string) {
 
-    const { data, error } = await supabase
-      .from('propiedades')
-      .select('*')
-      .eq('id', id)
-      .single();
+    const propiedad = await this.propiedadRepo.findOne({
+      where: { id: Number(id) },
+    });
 
-    if (error) throw error;
+    if (!propiedad) {
+      throw new NotFoundException('Propiedad no encontrada');
+    }
 
-    return data;
+    // 🔥 VALIDAR PROPIETARIO
+    if (propiedad.usuario_id !== Number(userId)) {
+      throw new ForbiddenException('No tienes acceso a esta propiedad');
+    }
+
+    return propiedad;
   }
 
   async create(dto: CreatePropiedadDto) {
 
-    const { data, error } = await supabase
-      .from('propiedades')
-      .insert([dto])
-      .select()
-      .single();;
+    const nueva = this.propiedadRepo.create({
+      ...dto,
+      usuario_id: Number(dto.usuario_id),
+    });
 
-    if (error) throw error;
-
-    return data;
+    return await this.propiedadRepo.save(nueva);
   }
 
-  async update(id: string, dto: UpdatePropiedadDto) {
+  async update(id: string, dto: UpdatePropiedadDto, userId: string) {
 
-    const { data, error } = await supabase
-      .from('propiedades')
-      .update(dto)
-      .eq('id', id)
-      .select()
-      .single();
+    const propiedad = await this.findOne(id, userId);
 
-    if (error) throw error;
+    Object.assign(propiedad, dto);
 
-    return data;
+    return await this.propiedadRepo.save(propiedad);
   }
 
-  async remove(id: string) {
+  async remove(id: string, userId: string) {
 
-    const { data, error } = await supabase
-      .from('propiedades')
-      .delete()
-      .eq('id', id);
+    const propiedad = await this.findOne(id, userId);
 
-    if (error) throw error;
+    await this.propiedadRepo.remove(propiedad);
 
-    return data;
+    return { message: 'Propiedad eliminada correctamente' };
   }
 
   async findAllPublicadas() {
-    const { data, error } = await supabase
-      .from('propiedades')
-      .select('*')
-      .eq('publicado', true); // 🔥 SOLO PUBLICADAS
-
-    if (error) throw error;
-
-    return data;
+    return await this.propiedadRepo.find({
+      where: { publicado: true },
+    });
   }
 
   async findByUsuario(usuarioId: string) {
-  const { data, error } = await supabase
-    .from('propiedades')
-    .select('*')
-    .eq('usuario_id', usuarioId);
-
-  if (error) throw error;
-
-  return data;
-}
+    return await this.propiedadRepo.find({
+      where: { usuario_id: Number(usuarioId) },
+    });
+  }
 }

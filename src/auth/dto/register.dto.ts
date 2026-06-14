@@ -1,15 +1,23 @@
+import { IsEmail, IsNotEmpty, IsOptional, MinLength } from 'class-validator';
+
 export class RegisterDto {
 
-  nombre: string;
+  @IsNotEmpty()
+  nombre!: string;
 
-  email: string;
+  @IsEmail()
+  email!: string;
 
-  password: string;
+  @IsNotEmpty()
+  @MinLength(6)
+  password!: string;
 
+  @IsOptional()
   telefono?: string;
 
+  @IsOptional()
   direccion?: string;
 
-  rol: string;
-
+  @IsOptional() 
+  rol?: string;
 }

@@ -3,21 +3,21 @@ import { IsUUID, IsString, IsNumber } from 'class-validator';
 export class CreateUbicacionDto {
 
   @IsUUID()
-  propiedad_id: string;
+  propiedad_id!: string;
 
   @IsString()
-  direccion: string;
+  direccion!: string;
 
   @IsString()
-  ciudad: string;
+  ciudad!: string;
 
   @IsString()
-  pais: string;
+  pais!: string;
 
   @IsNumber()
-  latitud: number;
+  latitud!: number;
 
   @IsNumber()
-  longitud: number;
+  longitud!: number;
 
 }

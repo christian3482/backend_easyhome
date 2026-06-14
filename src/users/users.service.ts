@@ -1,88 +1,80 @@
 import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
-import { CreateUserDto } from './dto/create-user.dto';
-import { UpdateUserDto } from './dto/update-user.dto';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { User } from './user.entity';
+import { Perfil } from '../perfil/perfil.entity';
+import { PerfilDetalle } from '../perfil_detalle/perfil_detalle.entity';
 
 @Injectable()
 export class UsersService {
 
-  async findAll() {
+  constructor(
+    @InjectRepository(User)
+    private userRepo: Repository<User>,
 
-    const { data, error } = await supabase
-      .from('perfiles')
-      .select('*');
+    @InjectRepository(Perfil)
+    private perfilRepo: Repository<Perfil>,
 
-    if (error) throw error;
+    @InjectRepository(PerfilDetalle)
+    private detalleRepo: Repository<PerfilDetalle>,
+  ) { }
 
-    return data;
+  async findOne(id: string, token: string) {
+
+    const user = await this.userRepo.findOne({
+      where: { id_usuario: Number(id) },
+    });
+
+    if (!user) return null;
+
+    const perfil = await this.perfilRepo.findOne({
+      where: { id_usuario: user.id_usuario },
+    });
+
+    let detalle: PerfilDetalle | null = null;
+
+    if (perfil) {
+      detalle = await this.detalleRepo.findOne({
+        where: { id_perfil: perfil.id_perfil },
+      });
+    }
+
+    return {
+      ...user,
+      perfil,
+      perfil_detalle: detalle ?? {},
+    };
   }
 
-  async findOne(id: string) {
+  async update(id: string, dto: any, token: string) {
 
-    const { data, error } = await supabase
-      .from('perfiles')
-      .select(`
-      id,
-      nombre,
-      email,
-      telefono,
-      rol,
-      perfil_detalle (
-        foto,
-        viaje_sueno,
-        profesion,
-        escuela,
-        ubicacion,
-        habilidad,
-        idiomas
-      )
-    `)
-      .eq('id', id)
-      .single();
+    const user = await this.userRepo.findOne({
+      where: { id_usuario: Number(id) },
+    });
 
-    if (error) throw error;
+    if (!user) {
+      return { message: 'Usuario no encontrado' };
+    }
 
-    return data;
+    user.nombre = dto.nombre ?? user.nombre;
+    user.telefono = dto.telefono ?? user.telefono;
+    user.email = dto.email ?? user.email;
+    user.direccion = dto.direccion ?? user.direccion;
+    user.foto = dto.foto ?? user.foto;
+
+    await this.userRepo.save(user);
+
+    return {
+      message: 'Usuario actualizado',
+      user,
+    };
   }
 
-  async create(createUserDto: CreateUserDto) {
+  async remove(id: string, token: string) {
 
+    await this.userRepo.delete(id);
 
-    const { data, error } = await supabase
-      .from('perfiles')
-      .insert([createUserDto])
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return data;
+    return { message: 'Usuario eliminado' };
   }
-
-  async update(id: string, updateUserDto: UpdateUserDto) {
-
-    const { data, error } = await supabase
-      .from('perfiles')
-      .update(updateUserDto)
-      .eq('id', id)
-      .select()
-      .single();
-
-    if (error) throw error;
-
-    return data;
-  }
-
-  async remove(id: string) {
-
-    const { data, error } = await supabase
-      .from('perfiles')
-      .delete()
-      .eq('id', id);
-
-    if (error) throw error;
-
-    return data;
-  }
-
 }

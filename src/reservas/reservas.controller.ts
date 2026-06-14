@@ -12,51 +12,42 @@ import { AuthGuard } from '../auth/auth.guard';
 
 
 @Controller('reservas')
-@UseGuards(AuthGuard, RolesGuard) // ✅ AQUÍ ESTÁ LA CORRECCIÓN
+@UseGuards(AuthGuard, RolesGuard)
 export class ReservasController {
 
-  constructor(private readonly reservasService: ReservasService) { }
+  constructor(private readonly reservasService: ReservasService) {}
 
-  // huésped crea reserva
   @Post()
   @Roles('huesped')
   create(@Req() req, @Body() dto: CreateReservaDto) {
-
     return this.reservasService.create({
       ...dto,
-      usuario_id: req.user.id
+      usuario_id: req.user.id // 🔥 CORREGIDO
     });
   }
 
-  // huésped ve sus reservas
   @Get('mis-reservas')
   @Roles('huesped')
   getMisReservas(@Req() req) {
     return this.reservasService.getReservasUsuario(req.user.id);
   }
 
-  // anfitrión ve reservas de sus propiedades
   @Get('reservas-propiedades')
   @Roles('anfitrion')
   getReservasPropiedades(@Req() req) {
     return this.reservasService.getReservasPropiedades(req.user.id);
   }
 
-  // anfitrión confirma o rechaza
   @Patch(':id')
   @Roles('anfitrion')
-  updateEstado(
-    @Param('id') id: string,
-    @Body() dto: UpdateEstadoReservaDto
-  ) {
-    return this.reservasService.updateEstado(id, dto);
+  updateEstado(@Param('id') id: string, @Body() dto: UpdateEstadoReservaDto, @Req() req) {
+    return this.reservasService.updateEstado(id, dto, req.user.id);
   }
 
-  // huésped cancela su reserva
   @Delete(':id')
   @Roles('huesped')
-  cancelarReserva(@Param('id') id: string) {
-    return this.reservasService.cancelarReserva(id);
+  cancelarReserva(@Param('id') id: string, @Req() req) {
+    return this.reservasService.cancelarReserva(id, req.user.id);
   }
-
 }
+

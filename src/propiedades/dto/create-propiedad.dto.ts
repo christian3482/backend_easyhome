@@ -1,21 +1,40 @@
+import { IsString, IsOptional, IsNumber, IsBoolean } from 'class-validator';
+import { Type } from 'class-transformer';
+
 export class CreatePropiedadDto {
 
-  usuario_id: string;
-  
-  titulo: string;
+  @IsString()
+  usuario_id!: string;
 
+  @IsString()
+  titulo!: string;
+
+  @IsOptional()
+  @IsString()
   descripcion?: string;
 
-  precio: number;
+  @Type(() => Number)
+  @IsNumber()
+  precio!: number;
 
-  direccion: string;
+  @IsString()
+  direccion!: string;
 
+  @IsOptional()
+  @IsBoolean()
   publicado?: boolean;
 
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
   latitud?: number;
-  
+
+  @IsOptional()
+  @Type(() => Number)
+  @IsNumber()
   longitud?: number;
 
+  @IsOptional()
+  @IsString()
   imagen?: string;
-
 }

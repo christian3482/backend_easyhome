@@ -1,130 +1,145 @@
-import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import {
+  Injectable,
+  BadRequestException,
+  ForbiddenException,
+  NotFoundException
+} from '@nestjs/common';
+
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { Reserva } from './reserva.entity';
+import { Propiedad } from '../propiedades/propiedades.entity';
 
 @Injectable()
 export class ReservasService {
 
+  constructor(
+    @InjectRepository(Reserva)
+    private reservaRepo: Repository<Reserva>,
+
+    @InjectRepository(Propiedad)
+    private propiedadRepo: Repository<Propiedad>,
+  ) {}
+
   async create(reserva: any) {
 
-    const { propiedad_id, fecha_inicio, fecha_fin, usuario_id } = reserva;
-
-    /// 🔥 1. VALIDAR DISPONIBILIDAD
-    const { data: ocupadas } = await supabase
-      .from('reservas')
-      .select('*')
-      .eq('propiedad_id', propiedad_id)
-      .neq('estado', 'cancelado');
+    const {
+      propiedad_id,
+      fecha_inicio,
+      fecha_fin,
+      usuario_id
+    } = reserva;
 
     const inicio = new Date(fecha_inicio);
     const fin = new Date(fecha_fin);
 
-    for (let r of ocupadas || []) {
+    if (inicio >= fin) {
+      throw new BadRequestException('Fechas inválidas');
+    }
+
+    /// 🔥 VALIDAR DISPONIBILIDAD
+    const ocupadas = await this.reservaRepo.find({
+      where: { propiedad_id: Number(propiedad_id) },
+    });
+
+    const conflicto = ocupadas.some(r => {
       const rInicio = new Date(r.fecha_inicio);
       const rFin = new Date(r.fecha_fin);
+      return inicio <= rFin && fin >= rInicio && r.estado !== 'cancelado';
+    });
 
-      /// 🔥 VALIDACIÓN DE CRUCE
-      if (inicio <= rFin && fin >= rInicio) {
-        throw new Error("Fechas no disponibles");
-      }
+    if (conflicto) {
+      throw new BadRequestException('Fechas no disponibles');
     }
 
-    /// 🔥 2. OBTENER PRECIO
-    const { data: propiedad, error: errorPropiedad } = await supabase
-      .from('propiedades')
-      .select('precio')
-      .eq('id', propiedad_id)
-      .single();
+    /// 🔥 OBTENER PROPIEDAD
+    const propiedad = await this.propiedadRepo.findOne({
+      where: { id: Number(propiedad_id) },
+    });
 
-    if (errorPropiedad || !propiedad) {
-      throw new Error("Propiedad no encontrada");
+    if (!propiedad) {
+      throw new NotFoundException('Propiedad no encontrada');
     }
 
-    const noches = Math.max(
-      1,
-      (new Date(fecha_fin).getTime() - new Date(fecha_inicio).getTime()) /
-      (1000 * 60 * 60 * 24)
+    const noches = Math.ceil(
+      (fin.getTime() - inicio.getTime()) / (1000 * 60 * 60 * 24)
     );
 
-    const total = noches * (propiedad.precio ?? 0);
+    const total = noches * propiedad.precio;
 
-    /// 🔥 3. CREAR RESERVA
-    const { data, error } = await supabase
-      .from('reservas')
-      .insert([{
-        propiedad_id,
-        usuario_id,
-        fecha_inicio,
-        fecha_fin,
-        total,
-        estado: 'pendiente'
-      }])
-      .select()
-      .single();
+    const nuevaReserva = this.reservaRepo.create({
+      propiedad_id: Number(propiedad_id),
+      usuario_id: Number(usuario_id),
+      fecha_inicio: inicio,
+      fecha_fin: fin,
+      total,
+      estado: 'pendiente'
+    });
 
-    if (error) throw error;
-
-    return data;
+    return await this.reservaRepo.save(nuevaReserva);
   }
 
   async getReservasUsuario(usuario_id: string) {
-    const { data, error } = await supabase
-      .from('reservas')
-      .select(`
-        *,
-        propiedades (
-          titulo,
-          direccion,
-          precio,
-          imagen
-        )
-      `)
-      .eq('usuario_id', usuario_id);
-
-    if (error) throw error;
-
-    return data;
+    return await this.reservaRepo.find({
+      where: { usuario_id: Number(usuario_id) },
+    });
   }
 
   async getReservasPropiedades(usuario_id: string) {
-    const { data, error } = await supabase
-      .from('reservas')
-      .select(`
-        *,
-        propiedades!inner (
-          id,
-          titulo,
-          usuario_id
-        )
-      `)
-      .eq('propiedades.usuario_id', usuario_id);
 
-    if (error) throw error;
+    const propiedades = await this.propiedadRepo.find({
+      where: { usuario_id: Number(usuario_id) },
+    });
 
-    return data;
+    if (propiedades.length === 0) return [];
+
+    const ids = propiedades.map(p => p.id);
+
+    return await this.reservaRepo.find({
+      where: ids.map(id => ({ propiedad_id: id })),
+    });
   }
 
-  async updateEstado(id: string, dto: any) {
-    const { data, error } = await supabase
-      .from('reservas')
-      .update({ estado: dto.estado })
-      .eq('id', id)
-      .select()
-      .single();
+  async updateEstado(id: string, dto: any, userId: string) {
 
-    if (error) throw error;
+    const reserva = await this.reservaRepo.findOne({
+      where: { id: Number(id) },
+    });
 
-    return data;
+    if (!reserva) {
+      throw new NotFoundException('Reserva no encontrada');
+    }
+
+    const propiedad = await this.propiedadRepo.findOne({
+      where: { id: reserva.propiedad_id },
+    });
+
+    if (!propiedad || propiedad.usuario_id !== Number(userId)) {
+      throw new ForbiddenException('No autorizado');
+    }
+
+    reserva.estado = dto.estado;
+
+    return await this.reservaRepo.save(reserva);
   }
 
-  async cancelarReserva(id: string) {
-    const { data, error } = await supabase
-      .from('reservas')
-      .update({ estado: 'cancelado' }) // 🔥 NO BORRES
-      .eq('id', id)
-      .select();
+  async cancelarReserva(id: string, userId: string) {
 
-    if (error) throw error;
+    const reserva = await this.reservaRepo.findOne({
+      where: { id: Number(id) },
+    });
 
-    return data;
+    if (!reserva) {
+      throw new NotFoundException('Reserva no encontrada');
+    }
+
+    if (reserva.usuario_id !== Number(userId)) {
+      throw new ForbiddenException('No puedes cancelar esta reserva');
+    }
+
+    reserva.estado = 'cancelado';
+
+    return await this.reservaRepo.save(reserva);
   }
 }

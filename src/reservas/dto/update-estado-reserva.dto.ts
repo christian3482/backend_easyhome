@@ -1,5 +1,5 @@
 export class UpdateEstadoReservaDto {
 
-  estado: string;
+  estado!: string;
 
 }

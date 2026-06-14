@@ -1,33 +1,30 @@
 import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { Ubicacion } from './ubicaciones.entity';
 
 @Injectable()
 export class UbicacionesService {
 
-  async crearUbicacion(data) {
+  constructor(
+    @InjectRepository(Ubicacion)
+    private ubicacionRepo: Repository<Ubicacion>,
+  ) {}
 
-    const { data: ubicacion, error } = await supabase
-      .from('ubicaciones')
-      .insert([data])
-      .select()
-      .single();
+  async crearUbicacion(data: any) {
 
-    if (error) throw error;
+    const nuevaUbicacion = this.ubicacionRepo.create(data);
 
-    return ubicacion;
+    return await this.ubicacionRepo.save(nuevaUbicacion);
   }
 
   async obtenerUbicacion(propiedad_id: string) {
 
-    const { data, error } = await supabase
-      .from('ubicaciones')
-      .select('*')
-      .eq('propiedad_id', propiedad_id)
-      .single();
+    const ubicacion = await this.ubicacionRepo.findOne({
+      where: { propiedad_id: Number(propiedad_id) },
+    });
 
-    if (error) throw error;
-
-    return data;
+    return ubicacion;
   }
-
 }

@@ -1,105 +1,210 @@
 import { Injectable, BadRequestException } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
+
+import * as bcrypt from 'bcryptjs';
+import { DataSource } from 'typeorm';
+import * as jwt from 'jsonwebtoken';
 
 @Injectable()
 export class AuthService {
 
+  constructor(
+    private dataSource: DataSource,
+  ) {}
+
+  // ====================================
+  // 🔥 REGISTER
+  // ====================================
+
   async register(registerDto: RegisterDto) {
 
-    const { email, password, nombre, telefono, direccion } = registerDto;
-
-    // 1️⃣ Crear usuario en Supabase Auth
-    const { data: authData, error: authError } = await supabase.auth.signUp({
+    const {
+      nombre,
       email,
       password,
-    });
+      telefono,
+      direccion,
+      rol,
+    } = registerDto;
 
-    if (authError) {
-      throw new BadRequestException(authError.message);
+    const userExists = await this.dataSource.query(
+      'SELECT * FROM users WHERE email = @0',
+      [email]
+    );
+
+    if (userExists.length > 0) {
+      throw new BadRequestException('El correo ya existe');
     }
 
-    const userId = authData.user?.id;
+    const hashedPassword = await bcrypt.hash(password, 10);
 
-    if (!userId) {
-      throw new BadRequestException('No se pudo crear el usuario');
-    }
+    const result = await this.dataSource.query(
+      `INSERT INTO users (nombre, email, password, rol)
+       OUTPUT INSERTED.id_usuario
+       VALUES (@0, @1, @2, @3)`,
+      [
+        nombre,
+        email,
+        hashedPassword,
+        (rol || 'HUESPED').toUpperCase(),
+      ]
+    );
 
-    // 2️⃣ Crear perfil en tu tabla perfiles
-    const { error: perfilError } = await supabase
-      .from('perfiles')
-      .insert({
-        id: userId,
-        nombre: nombre,
-        email: email,
-        telefono: telefono,
-        direccion: direccion,
-        rol: 'huesped'
-      });
+    const userId = result[0].id_usuario;
 
-    if (perfilError) {
-      throw new BadRequestException(perfilError.message);
-    }
-
-    /// 2️⃣ CREAR PERFIL DETALLE
-    const { error: detalleError } = await supabase
-      .from('perfil_detalle')
-      .insert({
-        usuario_id: userId
-      });
-
-    if (detalleError) {
-      throw new BadRequestException(detalleError.message);
-    }
+    await this.dataSource.query(
+      `INSERT INTO perfil (id_usuario, telefono, direccion)
+       VALUES (@0, @1, @2)`,
+      [
+        userId,
+        telefono || null,
+        direccion || null,
+      ]
+    );
 
     return {
       message: 'Usuario registrado correctamente',
-      user_id: userId
+      user_id: userId,
     };
   }
+
+  // ====================================
+  // 🔥 LOGIN NORMAL
+  // ====================================
 
   async login(loginDto: LoginDto) {
 
     const { email, password } = loginDto;
 
-    // 1️⃣ Login en Supabase
-    const { data, error } = await supabase.auth.signInWithPassword({
-      email,
+    const users = await this.dataSource.query(
+      'SELECT * FROM users WHERE email = @0',
+      [email]
+    );
+
+    if (users.length === 0) {
+      throw new BadRequestException(
+        'Usuario no encontrado'
+      );
+    }
+
+    const user = users[0];
+
+    const isMatch = await bcrypt.compare(
       password,
-    });
+      user.password
+    );
 
-    if (error) {
-      throw new BadRequestException(error.message);
+    if (!isMatch) {
+      throw new BadRequestException(
+        'Contraseña incorrecta'
+      );
     }
 
-    const userId = data.user?.id;
-
-    if (!userId) {
-      throw new BadRequestException('Usuario no encontrado');
-    }
-
-    // 2️⃣ Buscar perfil en tu tabla perfiles
-    const { data: perfil, error: perfilError } = await supabase
-      .from('perfiles')
-      .select('id, nombre, email, rol')
-      .eq('id', userId)
-      .single();
-
-    if (perfilError) {
-      throw new BadRequestException('Perfil no encontrado');
-    }
+    const token = jwt.sign(
+      {
+        id: user.id_usuario,
+        rol: user.rol,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '1h' }
+    );
 
     return {
       message: 'Login exitoso',
-      access_token: data.session?.access_token,
+
+      access_token: token,
+
       user: {
-        id: perfil.id,
-        nombre: perfil.nombre,
-        email: perfil.email,
-        rol: perfil.rol
-      }
+        id: user.id_usuario,
+        nombre: user.nombre,
+        email: user.email,
+        rol: user.rol,
+      },
     };
   }
 
+  // ====================================
+  // 🔥 LOGIN GOOGLE
+  // ====================================
+
+  async googleLogin(body: any) {
+
+    const {
+      email,
+      nombre,
+      foto,
+    } = body;
+
+    /// 🔥 BUSCAR USUARIO
+    let users = await this.dataSource.query(
+      'SELECT * FROM users WHERE email = @0',
+      [email]
+    );
+
+    let user;
+
+    // ====================================
+    // 🔥 SI NO EXISTE → CREAR
+    // ====================================
+
+    if (users.length === 0) {
+
+      const result = await this.dataSource.query(
+        `INSERT INTO users
+        (nombre, email, password, rol, foto)
+        OUTPUT INSERTED.*
+        VALUES (@0, @1, @2, @3, @4)`,
+        [
+          nombre,
+          email,
+          '',
+          'HUESPED',
+          foto || '',
+        ]
+      );
+
+      user = result[0];
+
+      /// 🔥 CREAR PERFIL
+      await this.dataSource.query(
+        `INSERT INTO perfil
+        (id_usuario)
+        VALUES (@0)`,
+        [user.id_usuario]
+      );
+
+    } else {
+
+      user = users[0];
+    }
+
+    // ====================================
+    // 🔥 JWT
+    // ====================================
+
+    const token = jwt.sign(
+      {
+        id: user.id_usuario,
+        rol: user.rol,
+      },
+      process.env.JWT_SECRET,
+      { expiresIn: '1h' }
+    );
+
+    return {
+
+      message: 'Google login exitoso',
+
+      access_token: token,
+
+      user: {
+        id: user.id_usuario,
+        nombre: user.nombre,
+        email: user.email,
+        foto: user.foto,
+        rol: user.rol,
+      },
+    };
+  }
 }

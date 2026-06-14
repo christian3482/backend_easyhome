@@ -1,19 +1,4 @@
-export class UpdatePropiedadDto {
+import { PartialType } from '@nestjs/mapped-types';
+import { CreatePropiedadDto } from './create-propiedad.dto';
 
-  titulo?: string;
-
-  descripcion?: string;
-
-  precio?: number;
-
-  direccion?: string;
-
-  publicado?: boolean;
-
-  latitud?: number;
-
-  longitud?: number;
-
-  imagen?: string;
-
-}
+export class UpdatePropiedadDto extends PartialType(CreatePropiedadDto) {}

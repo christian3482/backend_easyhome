@@ -1,57 +1,58 @@
 import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { Favorito } from './favoritos.entity';
+import { Propiedad } from '../propiedades/propiedades.entity';
 
 @Injectable()
 export class FavoritosService {
 
+  constructor(
+    @InjectRepository(Favorito)
+    private favoritoRepo: Repository<Favorito>,
+
+    @InjectRepository(Propiedad)
+    private propiedadRepo: Repository<Propiedad>,
+  ) {}
+
   async toggle(usuario_id: string, propiedad_id: string) {
 
-    /// 🔍 VER SI YA EXISTE
-    const { data: existe } = await supabase
-      .from('favoritos')
-      .select('*')
-      .eq('usuario_id', usuario_id)
-      .eq('propiedad_id', propiedad_id)
-      .maybeSingle();
+    const existe = await this.favoritoRepo.findOne({
+      where: {
+        usuario_id: Number(usuario_id),
+        propiedad_id: Number(propiedad_id),
+      },
+    });
 
     /// ❌ SI EXISTE → ELIMINAR
     if (existe) {
-      await supabase
-        .from('favoritos')
-        .delete()
-        .eq('id', existe.id);
-
+      await this.favoritoRepo.remove(existe);
       return { eliminado: true };
     }
 
-    /// ✅ SI NO → INSERTAR
-    const { data, error } = await supabase
-      .from('favoritos')
-      .insert([{ usuario_id, propiedad_id }]);
+    /// ✅ SI NO → CREAR
+    const nuevo = this.favoritoRepo.create({
+      usuario_id: Number(usuario_id),
+      propiedad_id: Number(propiedad_id),
+    });
 
-    if (error) throw error;
-
-    return data;
+    return await this.favoritoRepo.save(nuevo);
   }
 
-  /// 🔥 OBTENER FAVORITOS
+  /// 🔥 OBTENER FAVORITOS CON PROPIEDADES
   async getByUser(usuario_id: string) {
-    const { data, error } = await supabase
-      .from('favoritos')
-      .select(`
-        propiedades (
-          id,
-          titulo,
-          direccion,
-          precio,
-          imagen
-        )
-      `)
-      .eq('usuario_id', usuario_id);
 
-    if (error) throw error;
+    const favoritos = await this.favoritoRepo.find({
+      where: { usuario_id: Number(usuario_id) },
+    });
 
-    /// 🔥 APLANA RESPUESTA
-    return data.map(f => f.propiedades);
+    const propiedadesIds = favoritos.map(f => f.propiedad_id);
+
+    if (propiedadesIds.length === 0) return [];
+
+    const propiedades = await this.propiedadRepo.findByIds(propiedadesIds);
+
+    return propiedades;
   }
 }

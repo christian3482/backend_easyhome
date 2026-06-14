@@ -9,13 +9,10 @@ export class DisponibilidadController {
 
   @Post('verificar')
   verificar(@Body() dto: VerificarDisponibilidadDto) {
-
     return this.disponibilidadService.verificar(
       dto.propiedad_id,
       dto.fecha_inicio,
       dto.fecha_fin
     );
-
   }
-
 }

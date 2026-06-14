@@ -1,32 +1,46 @@
-import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { Pago } from './pagos.entity';
+import { Reserva } from '../reservas/reserva.entity';
 import { CreatePagoDto } from './dto/create-pago.dto';
 
 @Injectable()
 export class PagosService {
 
-  async crearPago(data: CreatePagoDto) {
+  constructor(
+    @InjectRepository(Pago)
+    private pagoRepo: Repository<Pago>,
 
-    const { data: pago, error } = await supabase
-      .from('pagos')
-      .insert([{
-        reserva_id: data.reserva_id,
-        monto: data.monto,
-        metodo: data.metodo,
-        estado: 'pagado'
-      }])
-      .select()
-      .single();
+    @InjectRepository(Reserva)
+    private reservaRepo: Repository<Reserva>,
+  ) {}
 
-    if (error) throw error;
+  async crearPago(dto: CreatePagoDto) {
 
-    /// 🔥 ACTUALIZAR RESERVA
-    const { error: errorReserva } = await supabase
-      .from('reservas')
-      .update({ estado: 'confirmado' })
-      .eq('id', data.reserva_id);
+    // 🔍 BUSCAR RESERVA
+    const reserva = await this.reservaRepo.findOne({
+      where: { id: Number(dto.reserva_id) },
+    });
 
-    if (errorReserva) throw errorReserva;
+    if (!reserva) {
+      throw new NotFoundException('Reserva no encontrada');
+    }
+
+    // 💳 CREAR PAGO
+    const pago = this.pagoRepo.create({
+      reserva_id: Number(dto.reserva_id),
+      monto: dto.monto,
+      metodo: dto.metodo,
+      estado: 'pagado'
+    });
+
+    await this.pagoRepo.save(pago);
+
+    // 🏠 ACTUALIZAR RESERVA
+    reserva.estado = 'confirmado';
+    await this.reservaRepo.save(reserva);
 
     return pago;
   }

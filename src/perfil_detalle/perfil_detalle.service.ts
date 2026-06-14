@@ -1,102 +1,97 @@
-import { Injectable } from '@nestjs/common';
-import { supabase } from '../supabase/supabase.client';
+import { Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+
+import { PerfilDetalle } from './perfil_detalle.entity';
 import { CreatePerfilDetalleDto } from './dto/create-perfil-detalle.dto';
 import { UpdatePerfilDetalleDto } from './dto/update-perfil-detalle.dto';
 
 @Injectable()
 export class PerfilDetalleService {
 
-    async create(createDto: CreatePerfilDetalleDto) {
+  constructor(
+    @InjectRepository(PerfilDetalle)
+    private detalleRepo: Repository<PerfilDetalle>,
+  ) { }
 
-        const { data: existing } = await supabase
-            .from('perfil_detalle')
-            .select('*')
-            .eq('usuario_id', createDto.usuario_id)
-            .maybeSingle();
+  async create(dto: CreatePerfilDetalleDto) {
 
-        if (existing) return existing;
+    const existing = await this.detalleRepo.findOneBy({
+      id_perfil: Number(dto.id_perfil),
+    });
 
-        const { data, error } = await supabase
-            .from('perfil_detalle')
-            .insert([
-                {
-                    usuario_id: createDto.usuario_id
-                }
-            ])
-            .select()
-            .single();
+    if (existing) return existing;
 
-        if (error) throw error;
+    const nuevo = this.detalleRepo.create({
+      ...dto,
+      id_perfil: Number(dto.id_perfil),
+    });
 
-        return data;
+    return await this.detalleRepo.save(nuevo);
+  }
+
+  async findOne(id_perfil: string) {
+
+    const data = await this.detalleRepo.findOneBy({
+      id_perfil: Number(id_perfil),
+    });
+
+    if (!data) {
+      throw new NotFoundException('Perfil detalle no encontrado');
     }
 
-    async findOne(usuario_id: string) {
+    return data;
+  }
 
-        const { data, error } = await supabase
-            .from('perfil_detalle')
-            .select('*')
-            .eq('usuario_id', usuario_id)
-            .maybeSingle();
+  async update(id_perfil: string, dto: UpdatePerfilDetalleDto) {
 
-        if (error) throw error;
+    const id = Number(id_perfil);
 
-        return data;
+    const existing = await this.detalleRepo.findOneBy({
+      id_perfil: id,
+    });
+
+    // 🔥 SI NO EXISTE → CREAR
+    if (!existing) {
+
+      const nuevo = this.detalleRepo.create({
+        id_perfil: id,
+        viaje_sueno: dto.viaje_sueno,
+        profesion: dto.profesion,
+        escuela: dto.escuela,
+        ubicacion: dto.ubicacion,
+        habilidad: dto.habilidad,
+        idiomas: dto.idiomas,
+        foto: dto.foto,
+      });
+
+      return await this.detalleRepo.save(nuevo);
     }
 
-    async update(usuario_id: string, updateDto: UpdatePerfilDetalleDto) {
+    // 🔥 UPDATE (SIN MERGE AUTOMÁTICO)
+    existing.viaje_sueno = dto.viaje_sueno ?? existing.viaje_sueno;
+    existing.profesion = dto.profesion ?? existing.profesion;
+    existing.escuela = dto.escuela ?? existing.escuela;
+    existing.ubicacion = dto.ubicacion ?? existing.ubicacion;
+    existing.habilidad = dto.habilidad ?? existing.habilidad;
+    existing.idiomas = dto.idiomas ?? existing.idiomas;
+    existing.foto = dto.foto ?? existing.foto;
 
-        /// 1️⃣ VERIFICAR SI EXISTE
-        const { data: existing, error: findError } = await supabase
-            .from('perfil_detalle')
-            .select('*')
-            .eq('usuario_id', usuario_id)
-            .maybeSingle();
+    return await this.detalleRepo.save(existing);
+  }
 
-        if (findError) throw findError;
+  async remove(id_perfil: string) {
 
-        /// 2️⃣ SI NO EXISTE → CREAR
-        if (!existing) {
+    const existing = await this.detalleRepo.findOneBy({
+      id_perfil: Number(id_perfil),
+    });
 
-            const { data, error } = await supabase
-                .from('perfil_detalle')
-                .insert([
-                    {
-                        usuario_id: usuario_id,
-                        ...updateDto
-                    }
-                ])
-                .select()
-                .single();
-
-            if (error) throw error;
-
-            return data;
-        }
-
-        /// 3️⃣ SI EXISTE → ACTUALIZAR
-        const { data, error } = await supabase
-            .from('perfil_detalle')
-            .update(updateDto)
-            .eq('usuario_id', usuario_id)
-            .select()
-            .single();
-
-        if (error) throw error;
-
-        return data;
+    if (!existing) {
+      throw new NotFoundException('Perfil detalle no encontrado');
     }
 
-    async remove(usuario_id: string) {
+    await this.detalleRepo.remove(existing);
 
-        const { data, error } = await supabase
-            .from('perfil_detalle')
-            .delete()
-            .eq('usuario_id', usuario_id)
-            .select();
-
-        if (error) throw error;
-
-        return data;
-    }
+    return { message: 'Perfil detalle eliminado correctamente' };
+  }
 }

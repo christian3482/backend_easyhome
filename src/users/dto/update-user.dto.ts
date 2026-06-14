@@ -1,11 +1,4 @@
-export class UpdateUserDto {
+import { PartialType } from '@nestjs/mapped-types';
+import { CreateUserDto } from './create-user.dto';
 
-  nombre?: string;
-
-  telefono?: string;
-
-  foto?: string;
-
-  direccion?: string;
-
-}
+export class UpdateUserDto extends PartialType(CreateUserDto) {}
