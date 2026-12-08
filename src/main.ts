@@ -22,10 +22,10 @@ async function bootstrap() {
 
   app.use(express.json());
 
-  // 👇 HABILITAR CORS
+ 
   app.enableCors();
 
-  // 👇 SERVIR ARCHIVOS ESTÁTICOS (IMÁGENES)
+  
   app.useStaticAssets(
     join(__dirname, '..', 'uploads'),
     {
@@ -33,9 +33,11 @@ async function bootstrap() {
     },
   );
 
-  await app.listen(process.env.PORT ?? 3000, '0.0.0.0');
+  const port = process.env.PORT ?? 3000;
 
-  console.log(`SERVIDOR CORRIENDO EN: http://localhost:3000`);
+  await app.listen(port, '0.0.0.0');
+
+  console.log(`SERVIDOR CORRIENDO EN: http://localhost:${port}`);
 }
 
 bootstrap();
